@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Number Typer • Keyboard test</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fc;color:#182947;font:16px/1.52 system-ui,sans-serif}main{margin:7vh auto;width:min(90%,700px)}small{color:#235bc3;letter-spacing:.1em;font-size:.77rem;font-weight:700}h1{margin:.45em 0 .25em;font-size:2em;letter-spacing:-.035em}p{color:#415471;margin:.4rem 0 1.3rem}section{padding:24px;background:white;border:1px solid #dbe3f2;border-radius:20px;box-shadow:0 4px 18px #00215508}textarea{display:block;width:100%;resize:vertical;min-height:160px;border:1px solid #98acc9;border-radius:12px;padding:16px;color:inherit;background:#f9fbff;font:18px/1.55 ui-monospace,monospace;outline-offset:2px;outline-color:#2764d2;margin-bottom:20px}button{border:0;background:#eaf2ff;color:#174ba9;border-radius:10px;font:inherit;padding:8px 16px;cursor:pointer}footer{display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap}output{font-variant-numeric:tabular-nums}#status{color:#254680;margin:15px 0 0}b{color:#162c51}
+</style>
+<main><small>NUMBER TYPER &nbsp; / &nbsp; OFFLINE TEST</small><h1>Check web typing</h1>
+<p>In Number Typer, choose <b>Mac &amp; Web</b>. Set From to <b>1</b>, To to <b>10</b>, digits to <b>Automatic</b>, and spacing to <b>Space</b>. Click <b>Start Typing</b>, then click the box below within five seconds.</p>
+<section><textarea aria-label="Typing test" placeholder="Click here during the countdown" autocomplete="off" spellcheck="false"></textarea>
+<footer><output>0 key presses · 0 releases · 0 pastes</output><button type="button">Clear test</button></footer><p id="status" role="status">Waiting for input. Nothing leaves this page.</p></section></main>
+<script>
+const area=document.querySelector('textarea'),expected="01 02 03 04 05 06 07 08 09 10"
+let d=0,u=0,p=0
+function render(){
+ document.querySelector('output').textContent=d+" key presses · "+u+" releases · "+p+" pastes"
+ document.querySelector('#status').textContent=area.value===expected&&d===29&&u===29&&!p?"Passed. All 10 numbers arrived as individual keystrokes.":area.value?area.value.length.toLocaleString()+" characters received. Expected 29 for the test range.":"Waiting for input. Nothing leaves this page."
+}
+area.onkeydown=()=>{d++;render()};area.onkeyup=()=>{u++;render()};area.onpaste=()=>{p++;render()};area.oninput=render;document.querySelector('button').onclick=()=>{d=u=p=0;area.value="";render();area.focus()}
+</script></html>
