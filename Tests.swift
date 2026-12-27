@@ -6,7 +6,7 @@ import Foundation
             try NumberRun(from:from,to:to,digits:digits,separator:separator,rate:NumberRun.defaultRate)
         }
         let full = try make(NumberRun.defaultFrom,NumberRun.defaultTo,separator:NumberRun.defaultSeparator)
-        precondition(full.rate == 20 && full.duration == "8m 20s")
+        precondition(full.rate == 8 && full.duration == "20m 50s")
         precondition(full.value(0) == "0000" && full.value(full.count - 1) == "9999")
         let text = full.wholeText()
         precondition(full.count == 10000 && text.utf8.count == 40000)

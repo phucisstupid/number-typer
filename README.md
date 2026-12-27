@@ -22,6 +22,12 @@ To send keystrokes, enable Number Typer in **System Settings → Privacy & Secur
 
 The example types `01 02 03 04 05 06 07 08 09 10`. The offline test checks the text and counts keyboard events.
 
+## Adjust the speed
+
+Speed is measured in **numbers per second**. At 2 numbers per second, a four-digit number with no separator gets one key press every 125 milliseconds. Separators share the time allotted to the number that follows them.
+
+You can also drag the slider in the floating progress window during the countdown or while typing. A change applies to the next key. Each mode keeps its own speed until you quit the app.
+
 ## Defaults
 
 | Setting | Value |
@@ -29,7 +35,7 @@ The example types `01 02 03 04 05 06 07 08 09 10`. The offline test checks the t
 | Range | 0 through 9999, inclusive |
 | Minimum digits | Automatic |
 | Between numbers | None |
-| Target speed | 20 numbers per second |
+| Target speed | 8 numbers per second |
 
 Automatic padding uses the wider of the two range entries. The default sequence starts with `000000010002`. You can choose up to 12 digits and generate up to 1,000,000 numbers in one run.
 

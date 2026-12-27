@@ -118,12 +118,57 @@ final class KeyboardWriter {
         return [down,up]
     }
 
-    func send(_ text: String, to pid: pid_t) -> Bool {
-        for unit in text.utf16 {
-            guard let pair = events(unit) else { return false }
-            for event in pair { event.postToPid(pid) }
-        }
+    func send(_ unit: UInt16, to pid: pid_t) -> Bool {
+        guard let pair = events(unit) else { return false }
+        for event in pair { event.postToPid(pid) }
         return true
+    }
+}
+
+// Anchor the next key to the last actual send. A late timer must never
+// trigger a burst of overdue keys, even when the slider is being dragged.
+final class KeyTimer {
+    private(set) var rate: Int
+    private var lastSend: DispatchTime?
+    private var fraction = 0.0
+    private let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+    var onReady: (() -> Void)?
+
+    init(rate: Int) {
+        self.rate = rate
+        timer.setEventHandler { [weak self] in self?.fireIfDue() }
+        timer.activate()
+    }
+
+    deinit { timer.cancel() }
+
+    func changeRate(to value: Int) {
+        guard value != rate, value > 0 else { return }
+        rate = value
+        if let lastSend { timer.schedule(deadline: lastSend + fraction / Double(rate)) }
+    }
+
+    func wait(_ fraction: Double) {
+        let now = DispatchTime.now()
+        lastSend = now
+        self.fraction = fraction
+        timer.schedule(deadline: now + fraction / Double(rate))
+    }
+
+    private func fireIfDue() {
+        guard let lastSend else { return }
+        let deadline = lastSend + fraction / Double(rate)
+        guard DispatchTime.now() >= deadline else {
+            timer.schedule(deadline: deadline)
+            return
+        }
+        self.lastSend = nil
+        onReady?()
+    }
+
+    func cancel() {
+        lastSend = nil
+        timer.cancel()
     }
 }
 
@@ -131,25 +176,38 @@ final class TypingSession {
     let run: NumberRun
     var onStatus: ((String,String,Double) -> Void)?
     var onFinish: ((String) -> Void)?
-    private var timer: Timer?
+    private var countdown: Timer?
+    private let keyTimer: KeyTimer
+    private var stream: KeystrokeStream
     private var monitor: Any?
     private var local: Any?
     private var destination: Destination?
     private let writer = KeyboardWriter()
     private let web = BrowserAccess()
     private var waitingForBrowser: pid_t?
-    private var sent = 0
+    private var sent: Int { stream.completed }
     private var deadline = 0.0
     private var nextUpdate = 0.0
 
     private let phone: Bool
     private var clicked = false
-    private var note: NoteTyping
-    private var firstSend = 0.0
+    private var sampleStart = 0.0
+    private var sampleCount = 0
+    private var measuredRate: Int?
     init(_ run: NumberRun, phone: Bool = false) {
         self.run = run
         self.phone = phone
-        self.note = NoteTyping(run)
+        stream = KeystrokeStream(run)
+        keyTimer = KeyTimer(rate: run.rate)
+        keyTimer.onReady = { [weak self] in self?.sendNextKey() }
+    }
+
+    func changeRate(to rate: Int) {
+        guard keyTimer.rate != rate else { return }
+        keyTimer.changeRate(to: rate)
+        sampleStart = ProcessInfo.processInfo.systemUptime
+        sampleCount = sent
+        measuredRate = nil
     }
 
     func start() {
@@ -167,27 +225,24 @@ final class TypingSession {
             if event.keyCode == 53 { self?.cancel(); return nil }
             return event
         }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
+        countdown = timer
+        RunLoop.main.add(timer, forMode: .common)
         tick()
-        schedule(0.05)
-    }
-
-    private func schedule(_ interval: Double) {
-        timer?.invalidate()
-        timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
-        RunLoop.main.add(timer!, forMode: .common)
     }
 
     func cancel() {
-        if phone && note.phase != 0 {
-            finish("Stopped mid-number. Check the end of your note before restarting.")
+        if stream.isPartial {
+            finish("Stopped mid-number. Check the last few characters before restarting.")
             return
         }
         finish(sent == 0 ? "Cancelled before typing." : "Stopped after sending \(sent.formatted()) numbers.")
     }
 
     private func finish(_ message: String) {
-        timer?.invalidate()
-        timer = nil
+        countdown?.invalidate()
+        countdown = nil
+        keyTimer.cancel()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         if let local { NSEvent.removeMonitor(local); self.local = nil }
         web.release()
@@ -240,9 +295,15 @@ final class TypingSession {
                 return
             }
             destination = target
-            firstSend = now
-            schedule(run.interval(phone: phone))
+            countdown?.invalidate()
+            countdown = nil
+            sampleStart = ProcessInfo.processInfo.systemUptime
+            sendNextKey()
         }
+    }
+
+    private func sendNextKey() {
+        if CGEventSource.keyState(.combinedSessionState, key: 53) { cancel(); return }
         guard let target = destination, target.isCurrent() else {
             finish("Focus changed. Sent \(sent.formatted()) of \(run.count.formatted()).")
             return
@@ -252,25 +313,27 @@ final class TypingSession {
             finish("Modifier key held. Sent \(sent.formatted()) of \(run.count.formatted()).")
             return
         }
-        if phone {
-            for unit in note.advance(run, index: sent) {
-                guard let pair = writer.events(unit) else { finish("Unsupported character."); return }
-                for key in pair { key.postToPid(target.pid) }
-            }
-            if note.phase != 0 { return }
-        } else {
-            guard writer.send(run.chunk(sent), to: target.pid) else { finish("Unable to send text."); return }
+        guard let unit = stream.current, writer.send(unit, to: target.pid) else {
+            finish("Unable to send text.")
+            return
         }
-        sent += 1
+        let fraction = stream.advance()
         if sent == run.count {
             finish("Sent \(sent.formatted()) \(sent == 1 ? "number" : "numbers") to \(target.name).")
-        } else if now >= nextUpdate {
+            return
+        }
+        keyTimer.wait(fraction)
+        let now = ProcessInfo.processInfo.systemUptime
+        if now >= nextUpdate {
             nextUpdate = now + 0.1
-            let elapsed = now - firstSend
-            let title = phone && elapsed >= 1
-                ? "iPhone · \(Int((Double(sent - 1) / elapsed).rounded())) sent/sec"
-                : "Typing in \(target.name)"
-            onStatus?(title, "\(sent.formatted()) of \(run.count.formatted())  ·  Esc to stop", Double(sent) / Double(run.count))
+            let elapsed = now - sampleStart
+            if phone && elapsed >= 1 {
+                measuredRate = Int((Double(sent - sampleCount) / elapsed).rounded())
+                sampleStart = now
+                sampleCount = sent
+            }
+            let title = measuredRate.map { "iPhone · \($0) sent/sec" } ?? "Typing in \(target.name)"
+            onStatus?(title, "\(sent.formatted()) of \(run.count.formatted())  ·  Esc to stop", stream.progress)
         }
     }
 }

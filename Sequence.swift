@@ -9,7 +9,7 @@ enum Separator: Int, CaseIterable {
 struct NumberRun {
     static let defaultFrom = "0"
     static let defaultTo = "9999"
-    static let defaultRate = 20
+    static let defaultRate = 8
     static let defaultSeparator = Separator.none
 
     let start: Int
@@ -67,21 +67,42 @@ struct NumberRun {
         return samples.joined(separator: joiner)
     }
 
-    // Spread each number over a fixed number of ticks. At faster speeds
-    // one tick can contain multiple individual key-down/key-up pairs.
-    var phoneTicks: Int {
-        let digits = max(width, String(end).count)
-        return min(digits + separator.string.utf16.count, max(1, 100 / rate))
-    }
-
-    func interval(phone: Bool) -> TimeInterval {
-        1 / Double(rate * (phone ? phoneTicks : 1))
-    }
-
     var duration: String {
         let seconds = (count + rate - 1) / rate
         if seconds >= 3600 { return "\(seconds / 3600)h \(seconds % 3600 / 60)m" }
         if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
         return "\(seconds)s"
+    }
+}
+
+// Both destinations use the same cadence. Divide one number's time evenly
+// over its actual keys, including any separator before the number.
+struct KeystrokeStream {
+    let run: NumberRun
+    private var keys: [UInt16]
+    private var offset = 0
+    private(set) var completed = 0
+
+    init(_ run: NumberRun) {
+        self.run = run
+        keys = Array(run.chunk(0).utf16)
+    }
+
+    var current: UInt16? { completed == run.count ? nil : keys[offset] }
+    var isPartial: Bool { offset != 0 }
+    var progress: Double {
+        (Double(completed) + Double(offset) / Double(keys.count)) / Double(run.count)
+    }
+
+    // Return the fraction of a number to wait before the next key.
+    mutating func advance() -> Double {
+        let fraction = 1.0 / Double(keys.count)
+        offset += 1
+        if offset == keys.count {
+            completed += 1
+            offset = 0
+            if completed < run.count { keys = Array(run.chunk(completed).utf16) }
+        }
+        return fraction
     }
 }

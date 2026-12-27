@@ -38,6 +38,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private let digits = NSPopUpButton()
     private let separator = NSPopUpButton()
     private let speed = NSSlider(value: Double(NumberRun.defaultRate), minValue: 1, maxValue: 100, target: nil, action: nil)
+    private let liveSpeed = NSSlider()
+    private var liveRate: NSTextField!
     private var rate: NSTextField!
     private var speedTitle: NSTextField!
     private var mode: NSSegmentedControl!
@@ -180,11 +182,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func buildPanel() {
-        panel = NSPanel(contentRect:NSRect(x:0,y:0,width:366,height:96),styleMask:[.nonactivatingPanel,.titled,.fullSizeContentView],backing:.buffered,defer:false)
+        panel = NSPanel(contentRect:NSRect(x:0,y:0,width:366,height:132),styleMask:[.nonactivatingPanel,.titled,.fullSizeContentView],backing:.buffered,defer:false)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
         let root = panel.contentView!
@@ -199,6 +202,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         progress.isIndeterminate = false
         progress.minValue = 0
         progress.maxValue = 1
+        liveRate = label(root,"",20,93,123,20,13,.medium)
+        liveSpeed.minValue = speed.minValue
+        liveSpeed.maxValue = speed.maxValue
+        liveSpeed.isContinuous = true
+        liveSpeed.target = self
+        liveSpeed.action = #selector(changeLiveSpeed)
+        liveSpeed.setAccessibilityLabel("Numbers per second")
+        _ = add(liveSpeed,to:root,144,89,204,24)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { refreshAccess() }
@@ -239,7 +250,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             lastMode = mode.selectedSegment
             speed.doubleValue = modeRates[lastMode]
         }
-        speed.toolTip = "Target speed in numbers per second. Lower it if the receiving app misses digits."
+        speed.toolTip = "Each number’s digits and separator are spaced evenly. Lower the speed if the editor misses characters."
         let perSecond = Int(speed.doubleValue.rounded())
         copyAll.isHidden = onPhone
         separator.item(at: Separator.newline.rawValue)?.isHidden = onPhone
@@ -294,6 +305,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func begin() {
+        update()
         guard let run = plan, session == nil, !copying else { return }
         guard AXIsProcessTrusted() else { openAccess(); return }
         if onPhone && !Mirror.running {
@@ -303,8 +315,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         showSession(TypingSession(run, phone: onPhone))
     }
 
+    @objc private func changeLiveSpeed() {
+        guard let session else { return }
+        let value = liveSpeed.doubleValue.rounded()
+        guard speed.doubleValue != value else { return }
+        speed.doubleValue = value
+        update()
+        liveRate.stringValue = rate.stringValue
+        session.changeRate(to: Int(value))
+    }
+
     private func showSession(_ typing: TypingSession) {
         session = typing
+        liveSpeed.doubleValue = Double(typing.run.rate)
+        liveRate.stringValue = rate.stringValue
         typing.onStatus = { [weak self] title, message, percent in
             self?.stage.stringValue = title
             self?.details.stringValue = message
